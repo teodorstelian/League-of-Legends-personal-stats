@@ -95,6 +95,7 @@ async def sync_worker(client):
     started = time.time_ns()
     active_requests = {}
     completed_requests = {}
+    new_matches = {}
     last_recent = {}
     last_profile = {}
     reset_recent = set()
@@ -108,7 +109,9 @@ async def sync_worker(client):
         try:
             refresh_request = state.get('refreshRequest', 0)
             if refresh_request > started and refresh_request != completed_requests.get(player):
-                active_requests[player] = refresh_request
+                if active_requests.get(player) != refresh_request:
+                    new_matches[player] = 0
+                    active_requests[player] = refresh_request
             if player not in active_requests:
                 sync_status.update(status='idle', message='Manual sync. Press Refresh to update.')
                 await asyncio.sleep(2)
@@ -120,6 +123,7 @@ async def sync_worker(client):
             saved = storage.matches(player)
             refresh_request = state.get('refreshRequest', 0)
             if player not in last_profile or last_profile[player] != refresh_request:
+                storage.save_match_check(player, 'checking', new_matches[player])
                 profile = await dashboard(client, key, player)
                 storage.profile(player, profile)
                 last_profile[player] = refresh_request
@@ -155,6 +159,8 @@ async def sync_worker(client):
                     summary = match_summary(raw, account['puuid'], player)
                     if summary:
                         storage.save_match(player, summary)
+                        if recent and match_id not in known:
+                            new_matches[player] += 1
                         storage.detail(player, match_id, {'raw': raw, 'puuid': account['puuid']})
             if completed:
                 # Preserve controls changed while network requests were in progress.
@@ -162,6 +168,7 @@ async def sync_worker(client):
                 current.setdefault('end', state['end'])
                 if recent:
                     if not saved or not ids or any(mid in known for mid in ids) or len(ids) < 20:
+                        storage.save_match_check(player, 'completed', new_matches[player])
                         last_recent[player] = refresh_request
                         current['recent_offset'] = 0
                     else:
@@ -171,6 +178,8 @@ async def sync_worker(client):
                     current['exhausted'] = len(ids) < 20
                 storage.save_state(player, current)
         except RiotError as exc:
+            if player in active_requests and last_recent.get(player) != active_requests[player]:
+                storage.save_match_check(player, 'key_rejected' if exc.status == 503 else 'retrying', new_matches[player])
             sync_status.update(status='waiting', message=exc.message)
             await asyncio.sleep(30)
         except (ValueError, KeyError, TypeError, sqlite3.Error):
@@ -306,14 +315,14 @@ async def get_trends(queue: Literal['all', 'solo', 'flex'] = 'all', role: Litera
 
 
 @app.get('/api/tier-list')
-async def get_tier_list(queue: Literal['all', 'solo', 'flex'] = 'all', minimum: int = Query(default=3, ge=1, le=1000), period: Literal['all', '30d'] = 'all'):
+async def get_tier_list(queue: Literal['all', 'solo', 'flex'] = 'all', minimum: int = Query(default=3, ge=1, le=1000), period: Literal['all', '30d'] = 'all', mastery: bool = False):
     data = await get_dashboard(queue)
     if isinstance(data, JSONResponse):
         return data
     if period == '30d':
         cutoff = int((time.time() - 30 * 86400) * 1000)
         data = {**data, 'matches': [m for m in data['matches'] if cutoff <= m.get('playedAt', 0) <= int(time.time() * 1000)]}
-    return {**champion_tiers(data, minimum), 'period': period}
+    return {**champion_tiers(data, minimum, include_mastery=mastery), 'period': period}
 
 
 async def fetch(client, url, key=None):
@@ -448,14 +457,14 @@ async def get_dashboard(queue: Literal['all', 'solo', 'flex'] = 'all'):
             data['queue'] = queue
             catalog = {c['championId']: c for c in data['champions']}
             data['matches'] = [{**m, **{k: v for k, v in catalog.get(m['championId'], {}).items() if k in ('name', 'icon')}} for m in storage.matches(riot_id, QUEUES[queue])]
-            return enrich_dashboard(data)
+            return enrich_dashboard({**data, 'lpCapture': storage.lp_capture_status(riot_id)})
         try:
             data = await dashboard(app.state.client, key, riot_id, queue)
         except RiotError as exc:
             return JSONResponse({'message': exc.message}, status_code=exc.status)
         cache[cache_key] = (time.monotonic() + 120, key, riot_id, data)
         storage.profile(riot_id, data)
-        return enrich_dashboard(data)
+        return enrich_dashboard({**data, 'lpCapture': storage.lp_capture_status(riot_id)})
 
 
 @app.get('/api/champion-pool')
@@ -488,7 +497,7 @@ async def get_champion(champion_id: int, queue: Literal['all', 'solo', 'flex'] =
 async def get_sync():
     _, player = configuration()
     saved = storage.matches(player)
-    return {**storage.state(player), **sync_status, 'saved': len(saved),
+    return {**storage.state(player), **sync_status, 'lpCapture': storage.lp_capture_status(player), 'saved': len(saved),
             'details': len(saved) - len(storage.pending(player, max(1, len(saved)))),
             'oldest': saved[-1]['playedAt'] if saved else None}
 
@@ -511,6 +520,11 @@ async def control_sync(action: Literal['pause', 'resume', 'more', 'check']):
         state['target'] = max(state['target'], len(storage.matches(player))) + 100
     if action == 'check':
         state['refreshRequest'] = time.time_ns()
+        storage.save_match_check(player, 'queued')
+    if action == 'pause':
+        check = storage.setting(f'match_check:{player}') or {}
+        if check.get('status') in ('queued', 'checking', 'retrying'):
+            storage.save_match_check(player, 'interrupted', check.get('count', 0))
     state['paused'] = action == 'pause'
     storage.save_state(player, state)
     return await get_sync()

@@ -21,8 +21,8 @@ def test_missing_key(monkeypatch):
         page = client.get('/')
         assert page.status_code == 200
         assert page.headers['cache-control'] == 'no-cache'
-        assert '/static/app.js?v=queue-summary-7' in page.text
-        assert client.get('/static/app.js?v=queue-summary-7').headers['cache-control'] == 'no-cache'
+        assert '/static/app.js?v=ranked-review-1' in page.text
+        assert client.get('/static/app.js?v=ranked-review-1').headers['cache-control'] == 'no-cache'
         response = client.get('/api/dashboard')
     assert response.status_code == 503
     assert response.json()['setup'] is True
@@ -53,7 +53,7 @@ def test_dashboard_routing_and_cache(monkeypatch):
             assert request.url.host == 'eun1.api.riotgames.com'
             body = [{'queueType': 'RANKED_SOLO_5x5', 'tier': 'GOLD', 'rank': 'II', 'leaguePoints': 42, 'wins': 12, 'losses': 8}]
         elif '/ids' in path:
-            body = []
+            body = ['EUN1_1'] if request.url.params.get('queue') == '420' else []
         elif 'versions' in path:
             body = ['test']
         else:
@@ -75,10 +75,14 @@ def test_dashboard_routing_and_cache(monkeypatch):
         assert client.get('/api/dashboard?queue=invalid').status_code == 422
         assert len(calls) == count
         app.state.client = original
+        assert client.get('/api/sync').json()['lpCapture'] == first.json()['lpCapture']
     assert first.status_code == 200
     assert first.json()['mastery'][0]['name'] == 'Annie'
     assert first.json()['ranked'][0]['lp'] == 42
     assert first.json()['ranked'][1]['tier'] is None
+    assert first.json()['lpCapture']['420']['capturedAt'] is not None
+    assert first.json()['lpCapture']['420']['head'] == 'EUN1_1'
+    assert first.json()['lpCapture']['440']['capturedAt'] is None
     assert 'test-secret' not in first.text
 
 
@@ -276,13 +280,23 @@ def test_match_details_use_saved_data_and_reject_unknown_matches(monkeypatch):
 def test_tier_list_endpoint_queue_and_validation(monkeypatch):
     async def fake_dashboard(queue):
         return {'queue':queue, 'champions':[{'championId':1,'name':'Annie'}],
-                'matches':[{'championId':1,'score':80,'role':'MIDDLE','win':True}]}
+                'mastery':[{'championId':1,'points':100_000}],
+                'matches':[{'championId':1,'score':72,'role':'MIDDLE','win':True}]}
     monkeypatch.setattr('app.main.get_dashboard',fake_dashboard)
     with TestClient(app) as client:
         assert client.get('/tier-list').status_code == 200
         body = client.get('/api/tier-list?queue=flex&minimum=1').json()
         assert body['queue'] == 'flex'
-        assert body['roles'][2]['tiers'][0]['champions'][0]['name'] == 'Annie'
+        assert body['includeMastery'] is False
+        assert body['roles'][2]['tiers'][1]['champions'][0]['name'] == 'Annie'
+        adjusted = client.get('/api/tier-list?queue=flex&minimum=1&mastery=true').json()
+        assert adjusted['includeMastery'] is True
+        champion = adjusted['roles'][2]['tiers'][0]['champions'][0]
+        assert champion['scoreStats']['average'] == 72
+        assert champion['tierScore'] == 77
+        assert champion['masteryPoints'] == 100_000
+        provisional = client.get('/api/tier-list?queue=flex&minimum=2&mastery=true').json()
+        assert provisional['roles'][2]['provisional'][0]['name'] == 'Annie'
         assert client.get('/api/tier-list?minimum=0').status_code == 422
         assert client.get('/api/tier-list?queue=aram').status_code == 422
 

@@ -1,5 +1,6 @@
 import json
 import sqlite3
+import time
 from pathlib import Path
 from .history_policy import eligible_summary, eligible_info
 from .scoring import score_player, VERSION
@@ -43,6 +44,16 @@ def setting(name, value=None):
             return value
         row = db.execute('SELECT body FROM settings WHERE name=?', (name,)).fetchone()
     return json.loads(row[0]) if row else None
+
+
+def save_match_check(player, status, count=0):
+    key = f'match_check:{player}'
+    previous = setting(key) or {}
+    checked_at = time.time() if status in ('completed', 'retrying', 'key_rejected') else previous.get('checked_at')
+    successful_at = checked_at if status == 'completed' else previous.get('successful_at')
+    if successful_at is None and previous.get('status') == 'completed':
+        successful_at = previous.get('checked_at')
+    setting(key, {'status': status, 'checked_at': checked_at, 'successful_at': successful_at, 'count': count})
 
 
 def timeline(match_id, value=None):
@@ -276,6 +287,14 @@ def early_game_rows(player, now, queue='all', role='all', champion=0, period='al
     return result
 
 
+def lp_capture_status(player):
+    status = {}
+    for queue in (420, 440):
+        observation = setting(f'lp:{player}:{queue}') or {}
+        status[queue] = {key: observation.get(key) for key in ('capturedAt', 'head', 'reason')}
+    return status
+
+
 def observe_rank(player, queue, entry, recent_ids):
     """Track observed rank movement only across one identified ranked game.
 
@@ -284,21 +303,38 @@ def observe_rank(player, queue, entry, recent_ids):
     """
     tiers = ['IRON', 'BRONZE', 'SILVER', 'GOLD', 'PLATINUM', 'EMERALD', 'DIAMOND', 'MASTER', 'GRANDMASTER', 'CHALLENGER']
     name = f'lp:{player}:{queue}'
-    previous = setting(name)
     current = None
     if entry and recent_ids and entry.get('tier') in tiers and entry.get('rank') in ('IV', 'III', 'II', 'I'):
         tier = tiers.index(entry['tier'])
         # Apex tiers share one continuous LP ladder.
         points = min(tier, 7) * 400 + (0 if tier >= 7 else ['IV', 'III', 'II', 'I'].index(entry['rank']) * 100) + entry['leaguePoints']
         current = {'head': recent_ids[0], 'points': points, 'wins': entry['wins'], 'losses': entry['losses']}
-    if previous and current and len(recent_ids) >= 2 and recent_ids[1] == previous.get('head'):
-        wins = current['wins'] - previous['wins']
-        losses = current['losses'] - previous['losses']
-        delta = current['points'] - previous['points']
-        if (wins, losses) in ((1, 0), (0, 1)) and -100 <= delta <= 100 and (delta >= 0 if wins else delta <= 0):
-            with connect() as db:
-                db.execute('INSERT OR IGNORE INTO lp_changes VALUES (?,?,?)', (player, current['head'], delta))
-    setting(name, current or {})
+    with connect() as db:
+        db.execute('BEGIN IMMEDIATE')
+        row = db.execute('SELECT body FROM settings WHERE name=?', (name,)).fetchone()
+        previous = json.loads(row[0]) if row else {}
+        if current is None:
+            observation = {'capturedAt': previous.get('capturedAt'),
+                           'head': recent_ids[0] if recent_ids else None,
+                           'reason': 'noRankBaseline'}
+        else:
+            observation = {**current, 'capturedAt': time.time()}
+            previous_head = previous.get('head') if 'points' in previous else None
+            if current['head'] == previous_head:
+                observation['reason'] = previous.get('reason')
+            elif previous_head is None:
+                observation['reason'] = 'firstCapture'
+            elif len(recent_ids) < 2 or recent_ids[1] != previous_head:
+                observation['reason'] = 'matchGap'
+            else:
+                wins = current['wins'] - previous['wins']
+                losses = current['losses'] - previous['losses']
+                delta = current['points'] - previous['points']
+                if (wins, losses) in ((1, 0), (0, 1)) and -100 <= delta <= 100 and (delta >= 0 if wins else delta <= 0):
+                    db.execute('INSERT OR IGNORE INTO lp_changes VALUES (?,?,?)', (player, current['head'], delta))
+                else:
+                    observation['reason'] = 'rankMismatch'
+        db.execute('INSERT OR REPLACE INTO settings VALUES (?,?)', (name, json.dumps(observation)))
 
 
 def import_lp_records(player, records):

@@ -1,15 +1,23 @@
 const $ = id => document.getElementById(id);
-let data, lastQueue = 'all', lastMinimum = '3', lastPeriod = 'all';
+let data, lastQueue = 'all', lastMinimum = '3', lastPeriod = 'all', lastMastery = false;
+const masteryPoints = new Intl.NumberFormat();
 function el(tag,text,className) { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (className) n.className = className; return n; }
 function championCard(c) {
   const card = el('a',undefined,'tier-champion'); card.href = `/champions/${c.championId}`;
   if(c.icon) { const image = el('img'); image.src=c.icon; image.alt=''; image.loading='lazy'; card.append(image); }
   const text=el('div'); text.append(el('strong',c.name),el('small',riftScoreSample(c.scoreStats)));
   if(c.scoreStats.scored > 0 && c.scoreStats.scored < 5) text.title='Small sample: fewer than five scored games';
-  card.append(text,scoreGauge(c.scoreStats.average)); return card;
+  if (data.includeMastery) {
+    const riftScore = c.scoreStats.average?.toFixed(1) ?? '—';
+    text.append(el('small', `Rift Score ${riftScore} · ${masteryPoints.format(c.masteryPoints)} mastery pts`));
+  }
+  const score = data.includeMastery ? c.tierScore : c.scoreStats.average;
+  card.append(text, scoreGauge(score, '', data.includeMastery ? 'Mastery-adjusted tier score' : 'Rift Score'));
+  return card;
 }
 function render() {
   if(!data) return;
+  $('tier-score-mode').textContent = data.includeMastery ? 'Rift Score + mastery bonus' : 'Average Rift Score';
   $('tier-lists').replaceChildren();
   let ranked=0, provisional=0;
   for(const role of data.roles.filter(r => $('role').value === 'all' || r.role === $('role').value)) {
@@ -36,17 +44,17 @@ function render() {
 }
 async function load() {
   $('refresh').disabled=true; $('queue').disabled=true; $('minimum').disabled=true; $('status').textContent='Building your tier list…';
-  $('period').disabled=true;
-  const queue=$('queue').value, minimum=$('minimum').value, period=$('period').value;
+  $('period').disabled=true; $('mastery').disabled=true;
+  const queue=$('queue').value, minimum=$('minimum').value, period=$('period').value, mastery=$('mastery').checked;
   try {
-    const response=await fetch(`/api/tier-list?queue=${encodeURIComponent(queue)}&minimum=${minimum}&period=${period}`),body=await response.json();
+    const params = new URLSearchParams({queue, minimum, period, mastery});
+    const response=await fetch(`/api/tier-list?${params}`),body=await response.json();
     if(!response.ok) throw new Error(body.message || 'Unable to build the tier list.');
-    data=body; lastQueue=queue; lastMinimum=minimum; lastPeriod=period; render(); $('status').textContent='';
-  } catch(error) { $('status').textContent=error.message; $('queue').value=lastQueue; $('minimum').value=lastMinimum; $('period').value=lastPeriod; }
-  finally { $('refresh').disabled=false; $('queue').disabled=false; $('minimum').disabled=false; $('period').disabled=false; }
+    data=body; lastQueue=queue; lastMinimum=minimum; lastPeriod=period; lastMastery=mastery; render(); $('status').textContent='';
+  } catch(error) { $('status').textContent=error.message; $('queue').value=lastQueue; $('minimum').value=lastMinimum; $('period').value=lastPeriod; $('mastery').checked=lastMastery; }
+  finally { $('refresh').disabled=false; $('queue').disabled=false; $('minimum').disabled=false; $('period').disabled=false; $('mastery').disabled=false; }
 }
 $('role').addEventListener('change',render);
-for(const id of ['queue','minimum','period']) $(id).addEventListener('change',load);
+for(const id of ['queue','minimum','period','mastery']) $(id).addEventListener('change',load);
 $('refresh').addEventListener('click',load);
-setInterval(() => { if(document.visibilityState==='visible' && !$('refresh').disabled) load(); },30000);
 load();

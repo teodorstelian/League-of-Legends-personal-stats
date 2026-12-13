@@ -3,6 +3,11 @@
 Run: python -m uvicorn app.metrics:app --host 127.0.0.1 --port 8010
 """
 import json
+import sqlite3
+from contextlib import closing
+from urllib.parse import quote
+
+import httpx
 import os
 from pathlib import Path
 
@@ -130,12 +135,56 @@ def metrics():
     load_dotenv(Path(__file__).resolve().parent.parent / '.env', override=True)
     player = os.getenv('RIOT_ID', 'Bagabondu#1909').strip()
     # Avoid storage.connect(): scraping must never create or modify the journal.
-    import sqlite3
-    with sqlite3.connect(storage.DB.resolve().as_uri() + '?mode=ro', uri=True) as db:
+    with closing(sqlite3.connect(storage.DB.resolve().as_uri() + '?mode=ro', uri=True)) as db:
         rows = db.execute('SELECT body FROM matches WHERE player=?', (player,)).fetchall()
         profile_row = db.execute('SELECT body FROM profiles WHERE player=?', (player,)).fetchone()
     from .history_policy import eligible_summary
     matches = [json.loads(row[0]) for row in rows]
     return Response(render_metrics(player, [m for m in matches if eligible_summary(m)],
                                    json.loads(profile_row[0]) if profile_row else None),
+                    media_type='text/plain; version=0.0.4')
+
+
+async def riot_key_rejected(client, key, player):
+    name, _, tag = player.rpartition('#')
+    if not key or not name or not tag:
+        return -1
+    url = ('https://europe.api.riotgames.com/riot/account/v1/accounts/by-riot-id/'
+           f'{quote(name, safe="")}/{quote(tag, safe="")}')
+    try:
+        response = await client.get(url, headers={'X-Riot-Token': key})
+    except httpx.RequestError:
+        return -1
+    if response.status_code in (401, 403):
+        return 1
+    return 0 if response.status_code in (200, 404) else -1
+
+
+def configured_player():
+    load_dotenv(Path(__file__).resolve().parent.parent / '.env', override=True)
+    return os.getenv('RIOT_ID', 'Bagabondu#1909').strip()
+
+
+@app.get('/api-key-metrics')
+async def api_key_metrics():
+    player = configured_player()
+    async with httpx.AsyncClient(timeout=5) as client:
+        value = await riot_key_rejected(client, os.getenv('RIOT_API_KEY', '').strip(), player)
+    return Response(f'lol_riot_api_key_rejected {value}\n', media_type='text/plain; version=0.0.4')
+
+
+@app.get('/match-check-metrics')
+def match_check_metrics():
+    player = configured_player()
+    with closing(sqlite3.connect(storage.DB.resolve().as_uri() + '?mode=ro', uri=True)) as db:
+        row = db.execute('SELECT body FROM settings WHERE name=?', (f'match_check:{player}',)).fetchone()
+    check = json.loads(row[0]) if row else {}
+    states = {'queued': 1, 'checking': 2, 'completed': 3, 'retrying': 4,
+              'interrupted': 5, 'key_rejected': 6}
+    values = {'status': states.get(check.get('status'), 0),
+              'timestamp_seconds': check.get('checked_at'),
+              'last_success_timestamp_seconds': check.get('successful_at'),
+              'matches_saved': check.get('count', 0)}
+    return Response(''.join(f'lol_match_check_{key} {float(value)}\n'
+                            for key, value in values.items() if value is not None),
                     media_type='text/plain; version=0.0.4')

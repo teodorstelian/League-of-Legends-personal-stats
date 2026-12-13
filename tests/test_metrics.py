@@ -1,4 +1,26 @@
-from app.metrics import render_metrics
+import asyncio
+
+import httpx
+import pytest
+
+from app.metrics import render_metrics, riot_key_rejected
+
+
+@pytest.mark.parametrize(('status', 'rejected'), [(200, 0), (404, 0), (401, 1), (403, 1), (429, -1), (503, -1), (None, -1)])
+def test_riot_key_check_distinguishes_rejection_from_outage(status, rejected):
+    def handle(request):
+        assert request.headers['X-Riot-Token'] == 'test-key'
+        assert request.url.raw_path == b'/riot/account/v1/accounts/by-riot-id/Test%20Name/EU'
+        if status is None:
+            raise httpx.ConnectError('offline', request=request)
+        return httpx.Response(status)
+
+    async def check():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+            assert await riot_key_rejected(client, 'test-key', 'Test Name#EU') == rejected
+            assert await riot_key_rejected(client, '', 'Test Name#EU') == -1
+
+    asyncio.run(check())
 
 
 def test_metrics_empty_and_escaped_labels():
@@ -78,3 +100,16 @@ def test_role_metrics_keep_unknown_and_weight_samples_correctly():
     assert f'lol_champion_role_score{{{cl}}} 0.0' in result
     assert f'lol_champion_role_scored_games{{{cl}}} 1.0' in result
     assert 'lol_champion_role_games{player="Main#EU",champion="Ahri",champion_id="103",queue="solo",role="TOP"}' not in result
+
+
+def test_match_check_export_preserves_success_after_retry(tmp_path, monkeypatch):
+    from app import metrics, storage
+    monkeypatch.setattr(storage, 'DB', tmp_path / 'test.sqlite3')
+    monkeypatch.setattr(metrics, 'configured_player', lambda: 'Test#EU')
+    storage.save_match_check('Test#EU', 'completed', 2)
+    succeeded = storage.setting('match_check:Test#EU')['successful_at']
+    storage.save_match_check('Test#EU', 'retrying', 1)
+    body = metrics.match_check_metrics().body.decode()
+    assert 'lol_match_check_status 4.0' in body
+    assert 'lol_match_check_matches_saved 1.0' in body
+    assert f'lol_match_check_last_success_timestamp_seconds {succeeded}' in body

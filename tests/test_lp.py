@@ -53,6 +53,25 @@ def test_unknown_is_not_zero():
     assert delta() == 0
 
 
+def test_capture_status_identifies_latest_gap_and_survives_repeat():
+    observe(rank(), ['old', 'older'])
+    initial = storage.lp_capture_status('A')[420]
+    assert initial['capturedAt'] is not None
+    assert initial['head'] == 'old'
+    assert initial['reason'] == 'firstCapture'
+    observe(rank(40, 12), ['new', 'middle'])
+    observe(rank(40, 12), ['new', 'middle'])
+    latest = storage.lp_capture_status('A')[420]
+    assert latest['head'] == 'new'
+    assert latest['reason'] == 'matchGap'
+    assert latest['capturedAt'] >= initial['capturedAt']
+    assert storage.lp_capture_status('A')[440]['capturedAt'] is None
+    assert storage.lp_capture_status('B')[420]['capturedAt'] is None
+    observe(rank(60, 13), ['next', 'new'])
+    assert storage.lp_capture_status('A')[420]['reason'] is None
+    assert delta('next') == 20
+
+
 def test_import_lp_validates_matches_and_preserves_sources():
     storage.save_match('A', dict(id='EUN1_123', queue=420, duration=900, playedAt=1, win=True))
     record = dict(id='EUN1_123', delta=19, queue=420, source='https://www.leagueofgraphs.com/match/eune/123')
