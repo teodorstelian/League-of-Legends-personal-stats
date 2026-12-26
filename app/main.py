@@ -19,7 +19,7 @@ from . import storage
 from .scoring import score_player, VERSION
 from .calibration import calibration_report
 from .statistics import enrich_dashboard, score_average, lane_averages, champion_tiers
-from .history_policy import eligible_info
+from .history_policy import eligible_info, RANKED_QUEUES, QUEUES
 from .trends import performance_trends
 from .matchups import champion_matchups, all_matchups
 from .draft import draft_report
@@ -147,7 +147,7 @@ async def sync_worker(client):
             state.setdefault('end', int(time.time()))
             offset = state.get('recent_offset', 0) if recent else state['offset']
             suffix = '' if recent else f'&endTime={state["end"]}'
-            ids = pending if hydrate else await fetch(client, f'{base}/lol/match/v5/matches/by-puuid/{puuid}/ids?start={offset}&count=20&type=ranked{suffix}', key)
+            ids = pending if hydrate else await fetch(client, f'{base}/lol/match/v5/matches/by-puuid/{puuid}/ids?start={offset}&count=20{suffix}', key)
             known = {m['id'] for m in saved}
             completed = True
             for match_id in ids:
@@ -384,7 +384,7 @@ def match_summary(match, puuid, owner=None):
     }
 
 
-QUEUES = {'all': None, 'solo': 420, 'flex': 440}
+HistoryQueue = Literal['all', 'solo', 'flex', 'normal', 'draft', 'swiftplay', 'aram', 'mayhem', 'any']
 
 
 async def dashboard(client, key, riot_id, queue='all'):
@@ -442,7 +442,7 @@ async def dashboard(client, key, riot_id, queue='all'):
 
 
 @app.get('/api/dashboard')
-async def get_dashboard(queue: Literal['all', 'solo', 'flex'] = 'all'):
+async def get_dashboard(queue: HistoryQueue = 'all'):
     key, riot_id = configuration()
     if not key:
         return JSONResponse({'message': 'Add your Riot API key to RIOT_API_KEY in the .env file, then click Refresh.', 'setup': True}, status_code=503)
@@ -468,7 +468,7 @@ async def get_dashboard(queue: Literal['all', 'solo', 'flex'] = 'all'):
 
 
 @app.get('/api/champion-pool')
-async def get_champion_pool(queue: Literal['all','solo','flex']='all', role: Literal['all','TOP','JUNGLE','MIDDLE','BOTTOM','UTILITY']='all'):
+async def get_champion_pool(queue: HistoryQueue='all', role: Literal['all','TOP','JUNGLE','MIDDLE','BOTTOM','UTILITY']='all'):
     data = await get_dashboard(queue)
     if isinstance(data, JSONResponse):
         return data
@@ -477,7 +477,7 @@ async def get_champion_pool(queue: Literal['all','solo','flex']='all', role: Lit
 
 
 @app.get('/api/champions/{champion_id}')
-async def get_champion(champion_id: int, queue: Literal['all', 'solo', 'flex'] = 'all'):
+async def get_champion(champion_id: int, queue: HistoryQueue = 'all'):
     data = await get_dashboard(queue)
     if isinstance(data, JSONResponse):
         return data
@@ -503,7 +503,7 @@ async def get_sync():
 
 
 @app.get('/api/champions/{champion_id}/matchups')
-async def get_matchups(champion_id: int, queue: Literal['all','solo','flex']='all', role: Literal['all','TOP','JUNGLE','MIDDLE','BOTTOM','UTILITY']='all', period: Literal['all','30d']='all'):
+async def get_matchups(champion_id: int, queue: HistoryQueue='all', role: Literal['all','TOP','JUNGLE','MIDDLE','BOTTOM','UTILITY']='all', period: Literal['all','30d']='all'):
     data=await get_dashboard(queue)
     if isinstance(data,JSONResponse):
         return data
@@ -707,7 +707,7 @@ async def get_draft(queue: Literal['all','solo','flex']='all', role: Literal['TO
 async def get_draft_defaults():
     from .draft import most_played_role
     _, player = configuration()
-    return {'role':most_played_role(storage.matches(player))}
+    return {'role':most_played_role(storage.matches(player, RANKED_QUEUES))}
 
 
 @app.get('/api/matchups')

@@ -20,8 +20,15 @@ function riftScoreText(stats) {
 function riftScoreSample(stats) {
   return `${stats.total} game${stats.total === 1 ? '' : 's'}${stats.total > 0 && stats.total < 5 ? ' · Small sample' : ''}`;
 }
-function renderScoreSummary(stats, lanes) {
+function isRankedQueue(queue) {
+  return ['all', 'solo', 'flex', 420, 440].includes(queue);
+}
+
+function renderScoreSummary(stats, lanes, queue) {
   const root = document.getElementById('lane-scores'); root.replaceChildren();
+  const section = root.closest('.score-overview');
+  section.hidden = queue === 'aram' || queue === 'mayhem';
+  if (section.hidden) return;
   for (const [index, lane] of [{...stats, name:'Overall'}, ...lanes].entries()) {
     const card = document.createElement('article'); card.className = `lane-score${index === 0 ? ' overall-score' : ''}`;
     const name = document.createElement('h3'); name.textContent = lane.name;
@@ -78,6 +85,7 @@ function matchBuildAndScore(match) {
   }
   const score = document.createElement('div');
   score.append(scoreGauge(match.score));
+  if (!isRankedQueue(match.queue)) return [build, score];
   const lp = document.createElement('small'); lp.textContent = formatLP(match.lpChange);
   lp.title = match.lpSource ? `Recorded by ${match.lpSource.name}: ${match.lpSource.url}` : 'Observed rank movement between refreshes; may include dodge penalties. Unavailable for older games or gaps of multiple games.';
   score.append(lp);

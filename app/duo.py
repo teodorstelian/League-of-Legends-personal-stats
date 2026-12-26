@@ -1,4 +1,4 @@
-from .history_policy import eligible_info
+from .history_policy import RANKED_QUEUES, eligible_info
 from .scoring import score_player
 from .statistics import LANES
 
@@ -17,7 +17,7 @@ def duo_report(first, second, profiles, queue='all', period='all', now=0):
     if ready:
         for mid, (m, d, owner) in union.items():
             info = d['raw']['info']
-            if not eligible_info(info) or (queue != 'all' and info['queueId'] != {'solo':420,'flex':440}[queue]):
+            if not eligible_info(info) or info["queueId"] not in RANKED_QUEUES or (queue != 'all' and info['queueId'] != {'solo':420,'flex':440}[queue]):
                 continue
             played = info.get('gameStartTimestamp', m.get('playedAt', 0))
             if period == '30d' and not (now - 30*86400)*1000 <= played <= now*1000:

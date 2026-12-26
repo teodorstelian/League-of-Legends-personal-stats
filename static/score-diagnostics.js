@@ -24,7 +24,7 @@
           c.description,
           `${own.score.opponentContext||'Opponent'}: ${num(c.opponent)} ${c.unit} (context only)`,
           `Reference source: ${c.referenceSource||'Role baseline'} · Champion samples: ${c.referenceSamples||0} · Champion blend: ${num((c.referenceBlend||0)*100)}%`,
-          `Role reference: ${num(c.roleTarget??c.baseTarget)} · Base reference: ${num(c.baseTarget)} · Duration multiplier: ${num(c.durationMultiplier)}×`,
+          `Role reference: ${num(c.roleTarget??c.baseTarget)} · Base reference: ${num(c.baseTarget)} · ${c.modeMultiplier > 1 ? 'Swiftplay multiplier: ' + num(c.modeMultiplier) + 'x / ' : ''}Duration multiplier: ${num(c.durationMultiplier)}×`,
           `Exceptional bonus: ${num(c.bonus)} component points · ${num(c.bonusContribution)} weighted points before the overall cap`,
           `Benchmarks (${c.unit} → points): ${(c.benchmarks||[]).map(b=>`${num(b.own)} → ${num(b.value)}`).join(' · ')}`
         ]){if(text){const p=node('p',text);p.className='muted';card.append(p);}}

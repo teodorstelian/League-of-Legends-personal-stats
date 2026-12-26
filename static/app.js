@@ -1,7 +1,7 @@
 const $ = id => document.getElementById(id);
 const number = n => new Intl.NumberFormat().format(n);
 let data, expanded = false;
-const queueNames = {all: 'All ranked', solo: 'Ranked Solo / Duo', flex: 'Ranked Flex'};
+const queueNames = {all: 'All ranked', solo: 'Ranked Solo / Duo', flex: 'Ranked Flex', normal: 'All normal', draft: 'Normal Draft', swiftplay: 'Swiftplay', aram: 'ARAM', any: 'All modes'};
 function element(tag, text, className) {
   const node = document.createElement(tag);
   if (text !== undefined) node.textContent = text;
@@ -34,11 +34,14 @@ function renderChampions() {
   $('show-all').textContent = expanded ? 'Show top 5' : `Browse all ${data.champions.length} champions`;
 }
 function render() {
-  renderScoreSummary(data.scoreStats, data.lanes);
+  renderScoreSummary(data.scoreStats, data.lanes, data.queue);
   renderOverview();
   $('queue').value = data.queue;
   $('match-context').textContent = `Latest ${Math.min(5,data.matches.length)} · ${queueNames[data.queue]}`;
   $('ranked').replaceChildren();
+  const showRank = isRankedQueue(data.queue);
+  $('ranked').hidden = !showRank;
+  document.querySelector('.compact-overview-heading h2').textContent = showRank ? 'Rank & performance' : 'Performance';
   if (data.ranked === null) {
     $('ranked').append(element('p', `Ranked standings unavailable: ${data.rankWarning}`, 'muted'));
   } else for (const rank of data.ranked) {
@@ -65,7 +68,7 @@ function render() {
   $('champion-count').textContent = `${data.mastery.length} champions played`;
   $('updated').textContent = `Profile updated ${new Date(data.updatedAt * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}`;
   renderChampions(); $('matches').replaceChildren();
-  const queues = {420: 'Ranked Solo / Duo', 440: 'Ranked Flex', 450: 'ARAM', 400: 'Normal Draft', 490: 'Quickplay', 1700: 'Arena'};
+  const queues = {420:'Ranked Solo / Duo',440:'Ranked Flex',400:'Normal Draft',430:'Blind Pick',480:'Swiftplay',490:'Quickplay',450:'ARAM',2400:'ARAM Mayhem'};
   for (const match of matches.slice(0, 5)) {
     const row = element('a', undefined, `match ${match.win ? 'win' : 'loss'}`);
     row.href = `/matches/${encodeURIComponent(match.id)}`;
@@ -120,7 +123,7 @@ function renderOverview(){
  card('TIME ON THE RIFT',`${o.hours}h`,`${o.champions} champions · ${o.deathless} deathless games`);
  $('overview-results').replaceChildren();
  for(const m of o.results){const a=element('a',m.win?'W':'L',`overview-result ${m.win?'result-win':'result-loss'}`);a.href=`/matches/${encodeURIComponent(m.id)}`;a.title=`${m.champion||'Match'} · ${m.win?'Victory':'Defeat'} · ${new Date(m.playedAt).toLocaleDateString()}`;a.setAttribute('aria-label',a.title);$('overview-results').append(a);}
- if(!o.results.length)$('overview-results').append(element('span','Import ranked games to build your form.','muted'));
+ if(!o.results.length)$('overview-results').append(element('span','Import games to build your form.','muted'));
  $('overview-records').replaceChildren();
  for(const record of o.records){const m=record.match,card=element(m?'a':'article',undefined,'overview-record');if(m)card.href=`/matches/${encodeURIComponent(m.id)}`;card.append(element('p',record.label.toUpperCase(),'eyebrow'));
  if(record.key==='score')card.append(scoreGauge(record.value,'gauge-medium'));else{const value=element('div',undefined,'record-value');value.append(element('strong',record.value===null?'—':number(record.value)),element('span',record.unit,'muted'));card.append(value);}

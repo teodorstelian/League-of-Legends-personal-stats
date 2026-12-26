@@ -57,6 +57,11 @@ def exceptional_score(ratio, anchors):
     return min(120, normal + curve_score(ratio / full_reference - 1, EXCEPTIONAL_CURVE))
 
 
+# Provisional ratios of median match-wide rates in 5 Swiftplay vs 387
+# Classic games lasting 12-31 min. Freeze them so imports never move old scores.
+SWIFTPLAY_FACTORS = {'Economy': 1.92, 'Champion damage': 1.49}
+
+
 def score_player(info, player, champion_tags=None, *, cc_target=1.5, duration_adjustment=None, exceptional_output=None, reviewed_policy=None, reference_catalog=None):
     duration_enabled = DURATION_ENABLED if duration_adjustment is None else duration_adjustment
     reviewed_policy = duration_enabled if reviewed_policy is None else reviewed_policy
@@ -70,8 +75,9 @@ def score_player(info, player, champion_tags=None, *, cc_target=1.5, duration_ad
         return {'value': None, 'reason': reason, 'version': version, 'components': components or []}
     if info.get('gameDuration', 0) < 180 or any(p.get('gameEndedInEarlySurrender') for p in participants):
         return unavailable('Short game / remake: no score.')
-    if info.get('gameMode') not in ('CLASSIC', 'ARAM') or len(participants) != 10:
-        return unavailable('Scoring currently supports standard 5v5 and ARAM.')
+    swiftplay = info.get('queueId') == 480 and info.get('gameMode') == 'SWIFTPLAY'
+    if (not swiftplay and info.get('gameMode') not in ('CLASSIC', 'ARAM')) or len(participants) != 10:
+        return unavailable('Scoring currently supports standard 5v5, Swiftplay and ARAM.')
     minutes = info['gameDuration'] / 60
     role = player.get('teamPosition', '')
     profile = 'ARAM' if info['gameMode'] == 'ARAM' else role if role in ('TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY') else 'GENERAL'
@@ -139,7 +145,8 @@ def score_player(info, player, champion_tags=None, *, cc_target=1.5, duration_ad
         base_target = reference['rate']
         target = base_target
         multiplier = reference_multiplier(profile, archetype, name, minutes) if duration_enabled else 1.0
-        target *= multiplier
+        mode_factor = SWIFTPLAY_FACTORS.get(name, 1.0) if swiftplay else 1.0
+        target *= multiplier * mode_factor
         anchors = CURVES[name]
         baseline_total += curve_score(own / role_target, anchors) * weight
         ordinary = curve_score(own / target, anchors)
@@ -151,7 +158,7 @@ def score_player(info, player, champion_tags=None, *, cc_target=1.5, duration_ad
         opponents = [getter(p) for p in peers]
         opponent = sum(opponents) / len(opponents) if opponents and all(v is not None for v in opponents) else None
         components.append({'name': name, 'weight': weight, 'maximum': maximum, 'bonus': round(value - ordinary, 1), 'value': round(value, 1), 'own': round(own, 2),
-                           'roleTarget': role_target, 'referenceSource': reference['source'], 'referenceSamples': reference['samples'], 'referenceBlend': reference['blend'], 'baseTarget': base_target, 'durationMultiplier': round(multiplier, 4), 'target': round(target, 4), 'targetLabel': 'Zero-score threshold' if reverse else 'Role reference rate',
+                           'roleTarget': role_target, 'referenceSource': reference['source'], 'referenceSamples': reference['samples'], 'referenceBlend': reference['blend'], 'baseTarget': base_target, 'modeMultiplier': mode_factor, 'durationMultiplier': round(multiplier, 4), 'target': round(target, 4), 'targetLabel': 'Zero-score threshold' if reverse else 'Role reference rate',
                            'benchmarks': [{'own': round(ratio * target, 3), 'value': points} for ratio, points in anchors] + ([{'own': round(anchors[-1][0] * target * (1 + extra), 3), 'value': 100 + bonus * (maximum - 100) / 20} for extra, bonus in EXCEPTIONAL_CURVE[1:]] if maximum > 100 else []),
                            'opponent': round(opponent, 2) if opponent is not None else None, 'unit': unit, 'description': description})
     if len(components) < (3 if profile == 'ARAM' else 4):
@@ -175,4 +182,4 @@ def score_player(info, player, champion_tags=None, *, cc_target=1.5, duration_ad
             'coverage': f'{len(components)} of {len(definitions)} metrics available',
             'opponentContext': 'Same-role opponent' if len(peers) == 1 else 'Opposing team average',
             'durationModel': MODEL['id'] if duration_enabled else None,
-            'method': ('Reviewed policy: all positive components allow exceptional credit up to 125; survival stays capped at 100. Champion references require explicit independent provenance and sample-based shrinkage; missing references use archetype/role defaults. Survival measures recorded deaths and cannot judge whether an engage death was justified. ' if reviewed_policy else '') + ('Eligible components allow diminishing extra credit to their displayed maximum; intermediate tail anchors appear below. Survival remains capped at 100; weights are unchanged and the final score is capped at 100. ' if exceptional_enabled else '') + ('Duration adjustment: frozen role/archetype/metric references vary with match duration, clamped to 10–50 minutes and 0.7–1.3 times the 30-minute reference. Unmodeled groups, survival and participation retain their baseline. No runtime fitting. ' if duration_enabled else 'Duration adjustment is disabled. ') + 'Rift Score uses explicit per-metric benchmark curves, interpolating between low, ordinary, strong and exceptional reference points. Benchmarks are defined for this app, not population averages or percentiles. Rates use total match minutes; references do not adjust for rank or patch. Role and archetype weights remain unchanged. Low positive output can earn zero; exceptional output earns 100; survival permits full credit at low nonzero death rates. Available weights are rescaled and components are averaged. Opponents are context only; there is no win bonus. See each component for its exact raw-rate anchors.'}
+            'method': ('Swiftplay uses provisional economy (1.92x) and champion damage (1.49x) benchmarks based on five saved games. ' if swiftplay else '') + ('Reviewed policy: all positive components allow exceptional credit up to 125; survival stays capped at 100. Champion references require explicit independent provenance and sample-based shrinkage; missing references use archetype/role defaults. Survival measures recorded deaths and cannot judge whether an engage death was justified. ' if reviewed_policy else '') + ('Eligible components allow diminishing extra credit to their displayed maximum; intermediate tail anchors appear below. Survival remains capped at 100; weights are unchanged and the final score is capped at 100. ' if exceptional_enabled else '') + ('Duration adjustment: frozen role/archetype/metric references vary with match duration, clamped to 10–50 minutes and 0.7–1.3 times the 30-minute reference. Unmodeled groups, survival and participation retain their baseline. No runtime fitting. ' if duration_enabled else 'Duration adjustment is disabled. ') + 'Rift Score uses explicit per-metric benchmark curves, interpolating between low, ordinary, strong and exceptional reference points. Benchmarks are defined for this app, not population averages or percentiles. Rates use total match minutes; references do not adjust for rank or patch. Role and archetype weights remain unchanged. Low positive output can earn zero; exceptional output earns 100; survival permits full credit at low nonzero death rates. Available weights are rescaled and components are averaged. Opponents are context only; there is no win bonus. See each component for its exact raw-rate anchors.'}

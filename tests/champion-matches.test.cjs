@@ -26,3 +26,24 @@ test('champion saved matches follow the selected role, including unassigned and 
   }
   assert.equal(matches.length,3);
 });
+
+test('lane summary and LP follow the selected mode and individual match queue', () => {
+  const section = {};
+  const element = () => ({
+    children: [], style: {setProperty(){}}, setAttribute(){}, getAttribute(){},
+    append(...items){this.children.push(...items)}, replaceChildren(){this.children=[]},
+    closest(){return section}
+  });
+  const root = element();
+  const context = vm.createContext({document:{createElement:element, getElementById:()=>root}});
+  vm.runInContext(fs.readFileSync('static/scores.js','utf8'), context);
+  for (const queue of ['aram','mayhem','normal','any','solo','flex','all']) {
+    context.renderScoreSummary({total:0}, [], queue);
+    assert.equal(section.hidden, ['aram','mayhem'].includes(queue));
+    assert.equal(context.isRankedQueue(queue), ['all','solo','flex'].includes(queue));
+  }
+  for (const queue of [400,430,480,490,450,2400,420,440]) {
+    const [,score] = context.matchBuildAndScore({queue,lpChange:10});
+    assert.equal(score.children.length, [420,440].includes(queue) ? 2 : 1);
+  }
+});

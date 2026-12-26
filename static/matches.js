@@ -19,7 +19,7 @@ function render() {
     const row = el('a', undefined, `match ${match.win ? 'win' : 'loss'}`); row.href = `/matches/${encodeURIComponent(match.id)}?${new URLSearchParams({from:'matches',queue:selectedQueue})}`;
     row.addEventListener('click',()=>view?.save({visible}));
     const image = el('img'); image.src = match.icon; image.alt = match.name; image.loading = 'lazy';
-    const champion = el('div'); champion.append(el('strong',match.name),el('small',match.queue === 420 ? 'Ranked Solo / Duo' : 'Ranked Flex'));
+    const champion = el('div'); champion.append(el('strong',match.name),el('small',{420:'Ranked Solo / Duo',440:'Ranked Flex',400:'Normal Draft',430:'Blind Pick',480:'Swiftplay',490:'Quickplay',450:'ARAM',2400:'ARAM Mayhem'}[match.queue] || match.mode));
     champion.append(el('small', `Role: ${{TOP:'Top',JUNGLE:'Jungle',MIDDLE:'Mid',BOTTOM:'Bot',UTILITY:'Support'}[match.role] || 'Unassigned'}`));
     const kda = el('div',`${match.kills} / ${match.deaths} / ${match.assists}`,'score'); kda.append(el('small',`${new Intl.NumberFormat().format(match.cs)} CS`));
     const time = el('div',`${Math.floor(match.duration / 60)}m ${match.duration % 60}s`,'match-time'); time.append(el('small',new Date(match.playedAt).toLocaleDateString([], {month:'short',day:'numeric'})));

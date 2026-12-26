@@ -23,13 +23,15 @@ Then run `docker compose up -d --force-recreate` from the Rig Pulse repository. 
 
 Open the [match dashboard](http://localhost:3000/d/rift-journal) or [champion mastery](http://localhost:3000/d/rift-journal-mastery). The canonical templates are [league-of-legends.json](https://github.com/teodorstelian/rig-pulse/blob/main/grafana/dashboards/league-of-legends.json) and [league-of-legends-mastery.json](https://github.com/teodorstelian/rig-pulse/blob/main/grafana/dashboards/league-of-legends-mastery.json). Edit dashboards in Rig Pulse and reapply its configuration.
 
-Mastery comes from the saved profile snapshot across game modes, rather than imported ranked matches. Refresh the main account in Rift Journal to update it. Missing mastery snapshots produce an availability value of zero and no mastery totals; a saved empty snapshot has zero totals.
+Mastery comes from the saved profile snapshot across game modes, rather than imported matches. Refresh the main account in Rift Journal to update it. Missing mastery snapshots produce an availability value of zero and no mastery totals; a saved empty snapshot has zero totals.
 
-Metrics describe imported ranked history, not lifetime statistics. Scores skip
+Metrics describe imported history, not lifetime statistics. Scores skip
 missing values and include valid zero scores. All metrics are gauges because
 imports, deletions, and score recalculation can change them. Time series begin
 when Prometheus starts scraping; old match dates are not backfilled. The latest
 game panel shows the match start time, not the last API synchronization time.
 
-Role metrics: the exporter now provides lol_role_* and lol_champion_role_* gauges by saved team position and ranked queue. Missing or unrecognized roles are UNKNOWN. Overall averages use covered matches, including valid zero scores. Grafana role dashboards and champion role filters are maintained only in Rig Pulse; update and restart this exporter for the new series. Mastery is not role-specific.
+Role metrics: the exporter now provides lol_role_* and lol_champion_role_* gauges by saved team position and queue. ARAM and ARAM Mayhem use the ARAM role. Other missing or unrecognized roles are UNKNOWN. Overall averages use covered matches, including valid zero scores. Grafana role dashboards and champion role filters are maintained only in Rig Pulse; update and restart this exporter for the new series. Mastery is not role-specific.
 
+
+Queue labels use all for ranked, solo and flex for individual ranked queues, normal for all normal Rift games, draft for Normal Draft, swiftplay for Swiftplay, aram for standard ARAM, mayhem for ARAM Mayhem and any for combined history.

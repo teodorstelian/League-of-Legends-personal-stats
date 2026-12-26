@@ -20,6 +20,7 @@ def test_missing_key(monkeypatch):
     with TestClient(app) as client:
         page = client.get('/')
         assert page.status_code == 200
+        assert page.text.count('id="match-context"') == 1
         assert page.headers['cache-control'] == 'no-cache'
         assert '/static/app.js?v=ranked-review-1' in page.text
         assert client.get('/static/app.js?v=ranked-review-1').headers['cache-control'] == 'no-cache'
@@ -156,7 +157,7 @@ def test_worker_checkpoint_and_restart(monkeypatch):
         if '/ids?' in url:
             from urllib.parse import urlparse, parse_qs
             query = parse_qs(urlparse(url).query)
-            assert query['type'] == ['ranked']
+            assert 'type' not in query and 'queue' not in query
             offset = int(query['start'][0])
             if 'endTime' in query:
                 offsets.append(offset)

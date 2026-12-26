@@ -113,3 +113,33 @@ def test_match_check_export_preserves_success_after_retry(tmp_path, monkeypatch)
     assert 'lol_match_check_status 4.0' in body
     assert 'lol_match_check_matches_saved 1.0' in body
     assert f'lol_match_check_last_success_timestamp_seconds {succeeded}' in body
+
+
+def test_mixed_queue_metrics():
+    matches = [dict(champion='Lux', championId=99, queue=q, win=q != 420, playedAt=q * 1000)
+               for q in (420, 400, 480, 450, 2400)]
+    result = render_metrics('Test', matches)
+    for queue, count in [('all', 1), ('normal', 2), ('draft', 1), ('swiftplay', 1), ('aram', 1), ('mayhem', 1), ('any', 5)]:
+        assert f'lol_saved_games{{player="Test",queue="{queue}"}} {count}.0' in result
+        assert f'lol_champion_detail_games{{player="Test",champion="Lux",champion_id="99",queue="{queue}"}} {count}.0' in result
+        aram = {'any': 2, 'aram': 1, 'mayhem': 1}.get(queue, 0)
+        assert f'lol_role_games{{player="Test",queue="{queue}",role="ARAM"}} {aram}.0' in result
+        assert f'lol_role_games{{player="Test",queue="{queue}",role="UNKNOWN"}} {count - aram}.0' in result
+    assert 'lol_win_rate_percent{player="Test",queue="all"} 0.0' in result
+    assert 'lol_champion_role_games{player="Test",champion="Lux",champion_id="99",queue="any",role="ARAM"} 2.0' in result
+    assert 'lol_win_rate_percent{player="Test",queue="any"} 80.0' in result
+
+
+def test_exporter_recovers_missing_role_from_own_participant(tmp_path, monkeypatch):
+    from app import metrics, storage
+    monkeypatch.setattr(storage, 'DB', tmp_path / 'legacy.sqlite3')
+    monkeypatch.setattr(metrics, 'load_dotenv', lambda *args, **kwargs: None)
+    monkeypatch.setenv('RIOT_ID', 'Test')
+    storage.save_match('Test', dict(id='old', queue=420, duration=900, champion='Lux',
+                                    championId=99, playedAt=1000, win=True))
+    info = dict(queueId=420, gameDuration=900, participants=[
+        dict(puuid='other', teamPosition='TOP'), dict(puuid='me', teamPosition='UTILITY')])
+    storage.detail('Test', 'old', dict(raw=dict(info=info), puuid='me'))
+    body = metrics.metrics().body.decode()
+    assert 'lol_role_games{player="Test",queue="all",role="UTILITY"} 1.0' in body
+    assert 'lol_role_games{player="Test",queue="all",role="UNKNOWN"} 0.0' in body

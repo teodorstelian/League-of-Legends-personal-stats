@@ -67,7 +67,7 @@ Tests mock Riot responses and do not require a real key.
 
 API reference: https://developer.riotgames.com/apis/ · Routing and assets: https://developer.riotgames.com/docs/lol
 
-History policy: only Ranked Solo/Duo (420) and Ranked Flex (440) matches lasting at least 180 seconds are stored. Early-surrender/remake flags are also excluded. Startup removes previously saved non-ranked games/remakes and resets the historical cursor once for ranked-only pagination; the existing import target is retained. Riot match-list queries use type=ranked; the storage boundary independently enforces queue and duration.
+History includes ranked, normal Draft, Blind Pick, Swiftplay, Quickplay and standard ARAM. Games under 180 seconds and flagged remakes are excluded. The dashboard, match library and champion pages default to ranked. Select All modes for combined stats. Refresh imports recent games across modes. Use Load more to extend history beyond the saved target.
 
 ## Archetypes and calibration
 
@@ -149,3 +149,7 @@ Use the match library Refresh control before playing and after each ranked game 
 
 
 Historical LP can also be imported from explicit League of Graphs match records using `storage.import_lp_records(player, records)`. Records contain `id`, integer `delta`, `queue`, and the source match URL. The importer requires an eligible match already saved under that player, validates queue and result direction, preserves existing conflicting values, and stores provenance in `lp_sources`. Imported changes contribute to the same filtered champion totals as observed changes. The local October 29 backfill manifest is saved under `data/leagueofgraphs-lp-2026-10-29.json` (ignored by Git).
+
+### Swiftplay scores
+
+All normal includes Draft, Swiftplay, Blind Pick and Quickplay. Draft and Swiftplay also have individual filters. Swiftplay uses standard role and champion weights. Its provisional gold/min and champion damage/min targets scale by 1.92 and 1.49 respectively. These are rounded ratios of median match-wide per-minute rates across 5 Swiftplay and 387 Classic matches lasting 12 to 31 minutes. The factors stay fixed between imports. Other targets, including combined healing and damage for utility supports, retain their usual duration adjustment.

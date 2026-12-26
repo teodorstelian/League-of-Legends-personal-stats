@@ -169,3 +169,18 @@ def test_low_output_is_not_automatically_credited_and_anchors_are_explained():
     for component in components.values():
         assert component['benchmarks']
         assert all(set(b) == {'own', 'value'} for b in component['benchmarks'])
+
+
+def test_swiftplay_adjusts_role_targets_without_scoring_bots():
+    info = game()
+    player = info['participants'][0]
+    classic = score_player(info, player)
+    info.update(queueId=480, gameMode='SWIFTPLAY')
+    swift = score_player(info, player)
+    assert swift['value'] is not None
+    assert swift['archetype'] == classic['archetype']
+    for c, s in zip(classic['components'], swift['components'], strict=True):
+        factor = {'Economy': 1.92, 'Champion damage': 1.49}.get(c['name'], 1)
+        assert abs(s['target'] - c['target'] * factor) < .001
+    info['queueId'] = 890
+    assert score_player(info, player)['value'] is None

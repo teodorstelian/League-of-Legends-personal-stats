@@ -8,8 +8,8 @@ from app.scoring import score_player
 from test_scoring import game
 
 
-@pytest.mark.parametrize('queue,duration,expected', [(420,179,False),(420,180,True),(440,181,True),(450,1800,False),(400,1800,False),(490,1800,False)])
-def test_ranked_duration_boundary(queue, duration, expected):
+@pytest.mark.parametrize('queue,duration,expected', [(420,179,False),(420,180,True),(440,181,True),(450,1800,True),(400,1800,True),(490,1800,True),(480,1800,True),(430,1800,True),(2400,1800,True),(1700,1800,False)])
+def test_tracked_duration_boundary(queue, duration, expected):
     info = game()
     info.update(queueId=queue, gameDuration=duration)
     assert eligible_info(info) is expected
@@ -29,7 +29,7 @@ def test_remake_flag_and_three_minute_score():
 def test_storage_rejects_excluded_and_migration_removes_old_rows(tmp_path, monkeypatch):
     monkeypatch.setattr(storage, 'DB', tmp_path / 'history.sqlite3')
     good = {'id': 'good', 'queue': 420, 'duration': 180, 'playedAt': 1}
-    bad = {'id': 'bad', 'queue': 450, 'duration': 1200, 'playedAt': 2}
+    bad = {'id': 'bad', 'queue': 1700, 'duration': 1200, 'playedAt': 2}
     short = {'id': 'short', 'queue': 440, 'duration': 179, 'playedAt': 3}
     assert storage.save_match('me', good)
     assert not storage.save_match('me', bad)
@@ -64,3 +64,21 @@ def test_existing_scores_are_recalculated_without_mixing_versions(tmp_path, monk
     assert saved['old']['scoreVersion'] == VERSION
     assert saved['no-detail']['score'] is None
     assert saved['no-detail']['scoreVersion'] == VERSION
+
+
+def test_mixed_history_filters(tmp_path, monkeypatch):
+    from app.main import QUEUES
+    monkeypatch.setattr(storage, 'DB', tmp_path / 'mixed.sqlite3')
+    for queue in (420, 440, 400, 430, 480, 490, 450, 2400):
+        storage.save_match('me', {'id': str(queue), 'queue': queue, 'duration': 900, 'playedAt': queue})
+    storage.save_state('me', {'historyPolicy': 2, 'offset': 80, 'exhausted': True})
+    assert storage.apply_history_policy() == 0
+    assert storage.state('me')['offset'] == 0
+    def queues(key):
+        return {m['queue'] for m in storage.matches('me', QUEUES[key])}
+    assert queues('all') == {420, 440}
+    assert queues('normal') == {400, 430, 480, 490}
+    assert queues('aram') == {450}
+    assert queues('mayhem') == {2400}
+    assert len(queues('any')) == 8
+    assert storage.timeline_inventory('me')['total'] == 2

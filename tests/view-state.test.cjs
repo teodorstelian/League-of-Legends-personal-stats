@@ -27,7 +27,7 @@ function harness(profile='A#EU', store=new Map()) {
 test('restores profile-scoped controls, validates choices, and restores scroll once',async()=>{
   const h=harness();h.store.set('rift-journal:view:1:A%23EU:matches',JSON.stringify({queue:'solo',search:'Teemo',sort:'invalid',scroll:900,visible:75}));
   const view=await h.context.JournalViewState.create('matches',['queue','search','sort']);
-  assert.equal(h.elements.get('queue').value,'solo');assert.equal(h.elements.get('search').value,'Teemo');assert.equal(h.elements.get('sort').value,'recent');
+  assert.equal(h.elements.get('queue').value,'all');assert.equal(h.elements.get('search').value,'Teemo');assert.equal(h.elements.get('sort').value,'recent');
   view.restoreScroll();while(h.frames.length)h.frames.shift()();assert.equal(h.context.scrollY,900);
   h.context.scrollY=1200;view.restoreScroll();assert.equal(h.frames.length,0);
   h.handlers.pagehide();assert.equal(JSON.parse(h.store.get('rift-journal:view:1:A%23EU:matches')).scroll,1200);
@@ -40,8 +40,9 @@ test('blocked or malformed storage falls back without blocking',async()=>{
   const bad=harness();bad.store.set('rift-journal:view:1:A%23EU:matches','{broken');await bad.context.JournalViewState.create('matches',['queue']);assert.equal(bad.elements.get('queue').value,'all');
 });
 
-test('match list restores loaded rows and queue before fetching, then resets pagination for new filters',async()=>{
+test('back navigation to match list restores loaded rows and queue before fetching, then resets pagination for new filters',async()=>{
   const h=harness();h.store.set('rift-journal:view:1:A%23EU:matches',JSON.stringify({queue:'solo',search:'Teemo',result:'win',sort:'score',visible:75,scroll:850}));
+  h.context.performance = {getEntriesByType:()=>[{type:'back_forward'}]};
   let request;const original=h.context.fetch;h.context.fetch=async url=>{request=url;return original(url)};
   vm.runInContext(fs.readFileSync('static/matches.js','utf8'),h.context);
   await new Promise(resolve=>setImmediate(resolve));

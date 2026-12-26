@@ -6,6 +6,10 @@ window.JournalViewState = {
     let saved = {};
     try { saved = key ? JSON.parse(sessionStorage.getItem(key) || '{}') : {}; } catch {}
     if (!saved || typeof saved !== 'object' || Array.isArray(saved)) saved = {};
+    // Restore the previous queue only when returning to the same history entry.
+    if (fields.includes('queue') && window.performance?.getEntriesByType?.('navigation')[0]?.type !== 'back_forward') {
+      saved.queue = 'all';
+    }
     for (const id of fields) {
       const control = document.getElementById(id), value = saved[id];
       if (!control || typeof value !== 'string') continue;

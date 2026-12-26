@@ -2,7 +2,7 @@ import json
 import sqlite3
 import time
 from pathlib import Path
-from .history_policy import eligible_summary, eligible_info
+from .history_policy import eligible_summary, eligible_info, RANKED_QUEUES
 from .scoring import score_player, VERSION
 
 DB = Path(__file__).resolve().parent.parent / 'data/journal.sqlite3'
@@ -90,7 +90,7 @@ def profile(player, value=None):
 def state(player):
     with connect() as db:
         row = db.execute('SELECT body FROM state WHERE player=?', (player,)).fetchone()
-    return json.loads(row[0]) if row else {'target': 100, 'offset': 0, 'paused': False, 'exhausted': False, 'historyPolicy': 2}
+    return json.loads(row[0]) if row else {'target': 100, 'offset': 0, 'paused': False, 'exhausted': False, 'historyPolicy': 3}
 
 
 def save_state(player, value):
@@ -133,7 +133,10 @@ def matches(player, queue=None):
     for match in result:
         match['lpChange'] = changes.get(match['id'])
         match['lpSource'] = sources.get(match['id'])
-    return [m for m in result if queue is None or m['queue'] == queue]
+    if queue is None:
+        return result
+    queues = queue if isinstance(queue, tuple) else (queue,)
+    return [m for m in result if m['queue'] in queues]
 
 
 def detail(player, match_id, value=None):
@@ -153,7 +156,7 @@ def pending(player, limit=20):
 
 
 def apply_history_policy():
-    """Remove excluded history and reset pagination once for ranked-only imports."""
+    """Remove excluded history and reset pagination once when the import policy changes."""
     removed = 0
     with connect() as db:
         catalogs = {p: {c['championId']: c.get('tags') for c in json.loads(body).get('champions', [])} for p, body in db.execute('SELECT player,body FROM profiles').fetchall()}
@@ -187,8 +190,8 @@ def apply_history_policy():
             db.execute('UPDATE profiles SET body=? WHERE player=?', (json.dumps(value), player))
         for player, body in db.execute('SELECT player,body FROM state').fetchall():
             value = json.loads(body)
-            if value.get('historyPolicy') != 2:
-                value.update(offset=0, recent_offset=0, exhausted=False, historyPolicy=2)
+            if value.get('historyPolicy') != 3:
+                value.update(offset=0, recent_offset=0, exhausted=False, historyPolicy=3)
                 value.pop('end', None)
                 db.execute('UPDATE state SET body=? WHERE player=?', (json.dumps(value), player))
     return removed
@@ -355,7 +358,7 @@ def import_lp_records(player, records):
                 result['missing'] += 1
                 continue
             match = json.loads(row[0])
-            if not eligible_summary(match) or match.get('queue') != record.get('queue') or type(match.get('win')) is not bool or (delta > 0 and not match['win']) or (delta < 0 and match['win']):
+            if match.get('queue') not in RANKED_QUEUES or not eligible_summary(match) or match.get('queue') != record.get('queue') or type(match.get('win')) is not bool or (delta > 0 and not match['win']) or (delta < 0 and match['win']):
                 result['invalid'] += 1
                 continue
             prior = db.execute('SELECT delta FROM lp_changes WHERE player=? AND id=?', (player, mid)).fetchone()
